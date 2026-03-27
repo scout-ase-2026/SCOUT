@@ -1,0 +1,408 @@
+# =============================================================================
+# GLOBAL
+# =============================================================================
+global:
+  clusterDomain: cluster.local
+  busybox:
+    repository: busybox
+    tag: "1.36"
+    pullPolicy: IfNotPresent
+
+# When true, the chart creates the Namespace resource.
+installNamespace: true
+
+# =============================================================================
+# JVM REMOTE DEBUG (JDWP)
+# =============================================================================
+# When enabled, each JVM-based service opens a JDWP port for IntelliJ remote
+# debugging. Use `kubectl port-forward` to attach from your local IDE.
+jvmDebug:
+  enabled: true
+  gravitino:
+    port: 5005
+  trino:
+    port: 5006
+  hiveMetastore:
+    port: 5007
+  hiveServer2:
+    port: 5008
+  spark:
+    port: 5009
+  ranger:
+    port: 5010
+
+# =============================================================================
+# IMAGES
+# =============================================================================
+images:
+  mysql:
+    repository: mysql
+    tag: "8.0"
+    pullPolicy: IfNotPresent
+  postgresql:
+    repository: postgres
+    tag: "13"
+    pullPolicy: IfNotPresent
+  keycloak:
+    repository: quay.io/keycloak/keycloak
+    tag: "26.2.5"
+    pullPolicy: IfNotPresent
+  hadoop:
+    repository: apache/hadoop
+    tag: "3"
+    pullPolicy: IfNotPresent
+  hive:
+    repository: apache/hive
+    tag: "4.0.1"
+    pullPolicy: IfNotPresent
+  ranger:
+    repository: apache/gravitino-playground
+    tag: "ranger-0.1.0"
+    pullPolicy: IfNotPresent
+  gravitino:
+    repository: apache/gravitino
+    tag: "1.2.0"
+    pullPolicy: Always
+  trino:
+    repository: trinodb/trino
+    tag: "472"
+    pullPolicy: IfNotPresent
+  spark:
+    repository: spark
+    tag: "3.4.1-scala2.12-java11-ubuntu"
+    pullPolicy: IfNotPresent
+  prometheus:
+    repository: prom/prometheus
+    tag: "v2.55.0"
+    pullPolicy: IfNotPresent
+  grafana:
+    repository: grafana/grafana
+    tag: "11.3.0-ubuntu"
+    pullPolicy: IfNotPresent
+  unitycatalog:
+    repository: unitycatalog/unitycatalog
+    tag: "main"
+    pullPolicy: Always
+  polaris:
+    repository: apache/polaris
+    tag: "1.3.0-incubating"
+    pullPolicy: IfNotPresent
+  doris:
+    repository: apache/doris
+    tag: "doris-all-in-one-2.1.0"
+    pullPolicy: IfNotPresent
+
+# =============================================================================
+# MYSQL
+# =============================================================================
+mysql:
+  enabled: true
+  replicaCount: 1
+  rootPassword: "mysql"
+  user: "mysql"
+  password: "mysql"
+  database: "db"
+  storage:
+    size: 5Gi
+    storageClassName: ""
+  service:
+    type: ClusterIP
+    port: 3306
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+# =============================================================================
+# POSTGRESQL
+# =============================================================================
+postgresql:
+  enabled: true
+  replicaCount: 1
+  user: "postgres"
+  password: "postgres"
+  storage:
+    size: 5Gi
+    storageClassName: ""
+  service:
+    type: ClusterIP
+    port: 5432
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+# =============================================================================
+# KEYCLOAK
+# =============================================================================
+keycloak:
+  enabled: true
+  replicaCount: 1
+  adminUser: "admin"
+  adminPassword: "admin"
+  service:
+    type: NodePort
+    port: 8080
+    nodePort: 30808
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "2Gi"
+
+# =============================================================================
+# HDFS
+# =============================================================================
+hdfs:
+  enabled: true
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    rpcPort: 9000
+    webPort: 9870
+    dataPort: 9866
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "1Gi"
+    limits:
+      cpu: "1"
+      memory: "2Gi"
+
+# =============================================================================
+# HIVE
+# =============================================================================
+hive:
+  enabled: true
+  replicaCount: 1
+  service:
+    type: ClusterIP
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+
+# =============================================================================
+# RANGER
+# =============================================================================
+ranger:
+  enabled: true
+  replicaCount: 1
+  adminPassword: "admin"
+  hiveRepositoryName: "hiveDev"
+  hdfsRepositoryName: "hdfsDev"
+  service:
+    type: NodePort
+    port: 6080
+    nodePort: 30680
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "2Gi"
+
+# =============================================================================
+# GRAVITINO
+# =============================================================================
+gravitino:
+  enabled: true
+  replicaCount: 1
+  metalakeName: "metalake_demo"
+  serviceAdmins: "anonymous,usera,userb"
+  entityStore:
+    jdbcUser: "mysql"
+    jdbcPassword: "mysql"
+  keycloakRealm: "gravitinorealm"
+  storage:
+    size: 2Gi
+    storageClassName: ""
+  service:
+    type: NodePort
+    httpPort: 8090
+    icebergRestPort: 9001
+    nodePort: 30809
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "1Gi"
+    limits:
+      cpu: "2"
+      memory: "2Gi"
+
+# =============================================================================
+# TRINO
+# =============================================================================
+trino:
+  enabled: true
+  replicaCount: 1
+  gravitinoConnector:
+    version: "1.1.0"
+  ranger:
+    enabled: true
+    serviceName: "trino"
+    superUsers: "anonymous,root,trino,admin"
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "2Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+
+# =============================================================================
+# SPARK
+# =============================================================================
+spark:
+  enabled: true
+  replicaCount: 1
+  connectorJar: "gravitino-spark-connector-runtime-3.4_2.12-1.1.0.jar"
+  gravitinoVersion: "1.1.0"
+  service:
+    type: ClusterIP
+    port: 4040
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "2Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+
+# =============================================================================
+# JUPYTER
+# =============================================================================
+jupyter:
+  enabled: true
+  replicaCount: 1
+  rangerEnable: "true"
+  connectorJar: "gravitino-spark-connector-runtime-3.4_2.12-1.1.0.jar"
+  storage:
+    size: 5Gi
+    storageClassName: ""
+  service:
+    type: ClusterIP
+    port: 8888
+  resources:
+    requests:
+      cpu: "500m"
+      memory: "2Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+
+# =============================================================================
+# UNITY CATALOG
+# =============================================================================
+unitycatalog:
+  enabled: true
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+# =============================================================================
+# POLARIS
+# =============================================================================
+polaris:
+  enabled: true
+  replicaCount: 1
+  persistence:
+    type: in-memory
+  authentication:
+    type: internal
+    tokenBrokerType: rsa-key-pair
+  service:
+    type: ClusterIP
+    apiPort: 8181
+    mgmtPort: 8182
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+# =============================================================================
+# DORIS
+# =============================================================================
+doris:
+  enabled: true
+  fe:
+    queryPort: 9030
+    httpPort: 8030
+    rpcPort: 9020
+    editLogPort: 9010
+    jvmHeap: "1024m"
+  be:
+    port: 9060
+    webserverPort: 8040
+    heartbeatPort: 9050
+    brpcPort: 8060
+    jvmHeap: "1024m"
+  service:
+    type: ClusterIP
+  resources:
+    requests:
+      cpu: "1"
+      memory: "2Gi"
+    limits:
+      cpu: "2"
+      memory: "4Gi"
+
+# =============================================================================
+# PROMETHEUS
+# =============================================================================
+prometheus:
+  enabled: true
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 9090
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "512Mi"
+    limits:
+      cpu: "1"
+      memory: "1Gi"
+
+# =============================================================================
+# GRAFANA
+# =============================================================================
+grafana:
+  enabled: true
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 3000
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "256Mi"
+    limits:
+      cpu: "1"
+      memory: "512Mi"

@@ -1,0 +1,107 @@
+{{- if .Values.ranger.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ranger-init-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: ranger
+data:
+  init.sh: |
+    #!/bin/bash
+    {{- if .Values.jvmDebug.enabled }}
+    export JAVA_OPTS="$JAVA_OPTS -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:{{ .Values.jvmDebug.ranger.port }}"
+    export RANGER_ADMIN_OPTS="$RANGER_ADMIN_OPTS -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:{{ .Values.jvmDebug.ranger.port }}"
+    {{- end }}
+    sed -i '$d' /tmp/start-ranger-services.sh
+    sed -i '$d' /tmp/start-ranger-services.sh
+    /tmp/start-ranger-services.sh
+
+    status=0
+    while [ $status -ne 1 ]; do
+        status=$(curl -iv -u admin:${RANGER_ADMIN_PASSWORD} -H "Content-Type: application/json" -X GET http://127.0.0.1:6080/service/public/v2/api/service 2> /dev/null | grep -c '200 OK')
+        if [ "$status" -ne '1' ]; then
+            sleep 5
+        fi
+    done
+
+    curl -iv -u admin:${RANGER_ADMIN_PASSWORD} -d @/tmp/ranger/hiveDev.json -H "Content-Type: application/json" -X POST http://127.0.0.1:6080/service/public/v2/api/service
+    curl -iv -u admin:${RANGER_ADMIN_PASSWORD} -d @/tmp/ranger/hdfsDev.json -H "Content-Type: application/json" -X POST http://127.0.0.1:6080/service/public/v2/api/service
+    curl -iv -u admin:${RANGER_ADMIN_PASSWORD} -H "Content-Type: application/json" -X DELETE http://localhost:6080/service/plugins/policies/1
+    curl -iv -u admin:${RANGER_ADMIN_PASSWORD} -H "Content-Type: application/json" -X DELETE http://localhost:6080/service/plugins/policies/3
+    curl -iv -u admin:${RANGER_ADMIN_PASSWORD} -H "Content-Type: application/json" -X DELETE http://localhost:6080/service/plugins/policies/4
+    tail -f /dev/null
+
+  ranger-healthcheck.sh: |
+    #!/bin/bash
+    set -ex
+    max_attempts=3
+    attempt=0
+    while [ $attempt -lt $max_attempts ]; do
+      response=$(curl -s -o /dev/null -w "%{http_code}" -u admin:${RANGER_ADMIN_PASSWORD} -H "Content-Type: application/json" -X GET http://127.0.0.1:6080/service/public/v2/api/plugins/info)
+      echo "Ranger health check ${response}"
+      if [[ ${response} -eq 200 ]]; then
+        exit 0
+      else
+        echo "Attempt $((attempt + 1)) failed..."
+        sleep 1
+      fi
+      ((attempt++))
+    done
+    exit 1
+
+  hiveDev.json: |
+    {
+      "type" : "hive",
+      "tagUpdateTime" : 12345,
+      "description" : "...",
+      "name" : "{{ .Values.ranger.hiveRepositoryName }}",
+      "policyVersion" : 12345,
+      "policyUpdateTime" : 12345,
+      "displayName" : "{{ .Values.ranger.hiveRepositoryName }}",
+      "tagVersion" : 12345,
+      "configs" : {
+        "username" : "admin",
+        "password" : "admin",
+        "jdbc.driverClassName" : "org.apache.hive.jdbc.HiveDriver",
+        "jdbc.url" : "jdbc:hive2://{{ include "gravitino-playground.hiveFQDN" . }}:10000"
+      },
+      "guid" : "100",
+      "isEnabled" : true,
+      "createTime" : 12345,
+      "createdBy" : "...",
+      "updatedBy" : "...",
+      "id" : 12345,
+      "updateTime" : 12345,
+      "version" : 12345
+    }
+
+  hdfsDev.json: |
+    {
+      "type" : "hdfs",
+      "tagUpdateTime" : 12345,
+      "description" : "...",
+      "name" : "{{ .Values.ranger.hdfsRepositoryName }}",
+      "policyVersion" : 12345,
+      "policyUpdateTime" : 12345,
+      "displayName" : "{{ .Values.ranger.hdfsRepositoryName }}",
+      "tagVersion" : 12345,
+      "configs" : {
+        "username" : "admin",
+        "password" : "admin",
+        "hadoop.security.authentication" : "simple",
+        "hadoop.rpc.protection" : "authentication",
+        "hadoop.security.authorization" : false,
+        "fs.default.name" : "hdfs://{{ include "gravitino-playground.hdfsFQDN" . }}:{{ .Values.hdfs.service.rpcPort }}"
+      },
+      "guid" : "101",
+      "isEnabled" : true,
+      "createTime" : 12345,
+      "createdBy" : "...",
+      "updatedBy" : "...",
+      "id" : 12345,
+      "updateTime" : 12345,
+      "version" : 12345
+    }
+{{- end }}

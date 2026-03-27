@@ -1,0 +1,18 @@
+{{- if .Values.unitycatalog.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: unitycatalog
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: unitycatalog
+spec:
+  type: {{ .Values.unitycatalog.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "unitycatalog" "context" .) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.unitycatalog.service.port }}
+      targetPort: {{ .Values.unitycatalog.service.port }}
+{{- end }}

@@ -1,0 +1,85 @@
+{{- if or .Values.trino.enabled .Values.spark.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-shared-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+data:
+  init_metalake_catalog.sh: |
+    #!/bin/bash
+    GRAVITINO_URL="http://{{ include "gravitino-playground.gravitinoFQDN" . }}:{{ .Values.gravitino.service.httpPort }}"
+    METALAKE="{{ .Values.gravitino.metalakeName }}"
+    HIVE_FQDN="{{ include "gravitino-playground.hiveFQDN" . }}"
+    HDFS_FQDN="{{ include "gravitino-playground.hdfsFQDN" . }}"
+    MYSQL_FQDN="{{ include "gravitino-playground.mysqlFQDN" . }}"
+    POSTGRESQL_FQDN="{{ include "gravitino-playground.postgresqlFQDN" . }}"
+
+
+    response=$(curl "${GRAVITINO_URL}/api/metalakes/${METALAKE}")
+    if echo "$response" | grep -q "\"code\":0"; then
+      true
+    else
+      response=$(curl -X POST -H "Content-Type: application/json" -d "{\"name\":\"${METALAKE}\",\"comment\":\"comment\",\"properties\":{}}" "${GRAVITINO_URL}/api/metalakes")
+      if echo "$response" | grep -q "\"code\":0"; then
+        true
+      else
+        echo "Metalake ${METALAKE} create failed"
+        exit 1
+      fi
+    fi
+
+    response=$(curl "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs/catalog_hive")
+    if echo "$response" | grep -q "\"code\":0"; then
+      true
+    else
+      response=$(curl -X POST -H "Content-Type: application/json" -d "{\"name\":\"catalog_hive\",\"type\":\"RELATIONAL\", \"provider\":\"hive\", \"comment\":\"comment\",\"properties\":{\"metastore.uris\":\"thrift://${HIVE_FQDN}:9083\" }}" "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs")
+      if echo "$response" | grep -q "\"code\":0"; then
+        true
+      else
+        echo "catalog_hive create failed"
+        exit 1
+      fi
+    fi
+
+    response=$(curl "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs/catalog_postgres")
+    if echo "$response" | grep -q "\"code\":0"; then
+      true
+    else
+      response=$(curl -X POST -H "Accept: application/vnd.gravitino.v1+json" -H "Content-Type: application/json" -d "{ \"name\":\"catalog_postgres\", \"type\":\"RELATIONAL\", \"provider\":\"jdbc-postgresql\", \"comment\":\"comment\", \"properties\":{ \"jdbc-url\":\"jdbc:postgresql://${POSTGRESQL_FQDN}/db\", \"jdbc-user\":\"${POSTGRES_USER}\", \"jdbc-password\":\"${POSTGRES_PASSWORD}\", \"jdbc-database\":\"db\", \"jdbc-driver\": \"org.postgresql.Driver\" } }" "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs")
+      if echo "$response" | grep -q "\"code\":0"; then
+        true
+      else
+        echo "catalog_postgres create failed"
+        exit 1
+      fi
+    fi
+
+    response=$(curl "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs/catalog_mysql")
+    if echo "$response" | grep -q "\"code\":0"; then
+      true
+    else
+      response=$(curl -X POST -H "Accept: application/vnd.gravitino.v1+json" -H "Content-Type: application/json" -d "{ \"name\":\"catalog_mysql\", \"type\":\"RELATIONAL\", \"provider\":\"jdbc-mysql\", \"comment\":\"comment\", \"properties\":{ \"jdbc-url\":\"jdbc:mysql://${MYSQL_FQDN}:3306\", \"jdbc-user\":\"${MYSQL_USER}\", \"jdbc-password\":\"${MYSQL_PASSWORD}\", \"jdbc-driver\": \"com.mysql.cj.jdbc.Driver\" } }" "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs")
+      if echo "$response" | grep -q "catalog_mysql"; then
+        true
+      else
+        echo "Catalog catalog_mysql create failed"
+        exit 1
+      fi
+    fi
+
+    response=$(curl "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs/catalog_iceberg")
+    if echo "$response" | grep -q "\"code\":0"; then
+      true
+    else
+      response=$(curl -X POST -H "Accept: application/vnd.gravitino.v1+json" -H "Content-Type: application/json" -d "{ \"name\":\"catalog_iceberg\", \"type\":\"RELATIONAL\", \"provider\":\"lakehouse-iceberg\", \"comment\":\"comment\", \"properties\":{ \"uri\":\"jdbc:mysql://${MYSQL_FQDN}:3306/{{ .Values.mysql.database }}\", \"catalog-backend\":\"jdbc\", \"warehouse\":\"hdfs://${HDFS_FQDN}:{{ .Values.hdfs.service.rpcPort }}/user/iceberg/warehouse/\", \"jdbc-user\":\"${MYSQL_USER}\", \"jdbc-password\":\"${MYSQL_PASSWORD}\", \"jdbc-driver\":\"com.mysql.cj.jdbc.Driver\"} }" "${GRAVITINO_URL}/api/metalakes/${METALAKE}/catalogs")
+      if echo "$response" | grep -q "\"code\":0"; then
+        true
+      else
+        echo "create catalog_iceberg failed"
+        exit 1
+      fi
+    fi
+
+{{- end }}

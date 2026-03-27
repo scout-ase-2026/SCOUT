@@ -1,0 +1,39 @@
+{{- if .Values.prometheus.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: prometheus
+spec:
+  replicas: {{ .Values.prometheus.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "prometheus" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "prometheus" "context" .) | nindent 8 }}
+    spec:
+      containers:
+        - name: prometheus
+          image: {{ .Values.images.prometheus.repository }}:{{ .Values.images.prometheus.tag }}
+          imagePullPolicy: {{ .Values.images.prometheus.pullPolicy }}
+          ports:
+            - containerPort: 9090
+              name: http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+          {{- with .Values.prometheus.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+{{- end }}

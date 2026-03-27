@@ -1,0 +1,43 @@
+========================================================================
+  Apache Gravitino Playground has been installed.
+========================================================================
+
+Namespace: {{ .Release.Namespace }}
+
+{{- $nodeIP := "$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type==\"InternalIP\")].address}')" }}
+
+Access the services at:
+
+{{- if .Values.gravitino.enabled }}
+  Gravitino UI:   http://<NODE_IP>:{{ .Values.gravitino.service.nodePort }}
+{{- end }}
+{{- if .Values.keycloak.enabled }}
+  Keycloak:       http://<NODE_IP>:{{ .Values.keycloak.service.nodePort }}
+{{- end }}
+{{- if .Values.ranger.enabled }}
+  Ranger Admin:   http://<NODE_IP>:{{ .Values.ranger.service.nodePort }}
+{{- end }}
+
+Get a node IP with:
+
+  kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}'
+
+Wait for all pods to be ready:
+
+  kubectl -n {{ .Release.Namespace }} get pods -w
+
+{{- if .Values.keycloak.enabled }}
+
+--- Keycloak Setup ---
+
+After Keycloak is running, create a realm and client for Gravitino:
+
+  1. Log in to Keycloak at http://<NODE_IP>:{{ .Values.keycloak.service.nodePort }}
+     Username: {{ .Values.keycloak.adminUser }}
+     Password: (from Secret {{ include "gravitino-playground.secretName" . }})
+
+  2. Create realm: {{ .Values.gravitino.keycloakRealm }}
+  3. Create client: gravitino-client (Access Type: public)
+  4. Add "aud" mapper to include "gravitino" in the audience claim
+  5. Create a test user for accessing the Gravitino UI
+{{- end }}

@@ -1,0 +1,18 @@
+{{- if .Values.mysql.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: mysql
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: mysql
+spec:
+  type: {{ .Values.mysql.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "mysql" "context" .) | nindent 4 }}
+  ports:
+    - name: mysql
+      port: {{ .Values.mysql.service.port }}
+      targetPort: 3306
+{{- end }}

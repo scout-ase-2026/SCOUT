@@ -1,0 +1,167 @@
+{{- if .Values.gravitino.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gravitino-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: gravitino
+data:
+  gravitino.conf: |
+    # THE CONFIGURATION FOR Gravitino SERVER
+    gravitino.server.shutdown.timeout = 3000
+
+    # THE CONFIGURATION FOR Gravitino WEB SERVER
+    gravitino.server.webserver.host = 0.0.0.0
+    gravitino.server.webserver.httpPort = {{ .Values.gravitino.service.httpPort }}
+    gravitino.server.webserver.minThreads = 24
+    gravitino.server.webserver.maxThreads = 200
+    gravitino.server.webserver.stopTimeout = 30000
+    gravitino.server.webserver.idleTimeout = 30000
+    gravitino.server.webserver.threadPoolWorkQueueSize = 100
+    gravitino.server.webserver.requestHeaderSize = 131072
+    gravitino.server.webserver.responseHeaderSize = 131072
+
+    # THE CONFIGURATION FOR Gravitino ENTITY STORE
+    gravitino.entity.store = relational
+    gravitino.entity.store.relational = JDBCBackend
+    gravitino.entity.store.relational.jdbcUrl = jdbc:mysql://{{ include "gravitino-playground.mysqlFQDN" . }}:{{ .Values.mysql.service.port }}/gravitino_meta?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true
+    gravitino.entity.store.relational.jdbcDriver = com.mysql.cj.jdbc.Driver
+    gravitino.entity.store.relational.jdbcUser = {{ .Values.gravitino.entityStore.jdbcUser }}
+    gravitino.entity.store.relational.jdbcPassword = {{ .Values.gravitino.entityStore.jdbcPassword }}
+
+    # THE CONFIGURATION FOR Gravitino CATALOG
+    gravitino.catalog.cache.evictionIntervalMs = 3600000
+
+    # THE CONFIGURATION FOR authorization
+    # Disable authorization by default so in-cluster components can bootstrap
+    # without pre-configured OAuth clients/tokens.
+    gravitino.authorization.enable = true
+    gravitino.authorization.serviceAdmins = {{ .Values.gravitino.serviceAdmins }}
+
+    # Keep OAuth settings available, but do not enforce authenticator during
+    # bootstrap.
+
+    gravitino.authenticators = oauth,simple
+    gravitino.authenticator.oauth.serviceAudience = account
+    # gravitino.authenticator.oauth.defaultSignKey = {{ .Values.gravitino.oauthSignKey }}
+    gravitino.authenticator.oauth.tokenValidatorClass = org.apache.gravitino.server.authentication.JwksTokenValidator
+    gravitino.authenticator.oauth.jwksUri = http://{{ include "gravitino-playground.keycloakFQDN" . }}:{{ .Values.keycloak.service.port }}/realms/{{ .Values.gravitino.keycloakRealm }}/protocol/openid-connect/certs
+    gravitino.authenticator.oauth.tokenPath = /realms/{{ .Values.gravitino.keycloakRealm }}/protocol/openid-connect/token
+    gravitino.authenticator.oauth.serverUri = http://{{ include "gravitino-playground.keycloakFQDN" . }}:{{ .Values.keycloak.service.port }}
+    gravitino.authenticator.oauth.principalFields = preferred_username,email,sub
+
+    # THE CONFIGURATION FOR AUXILIARY SERVICE
+    gravitino.auxService.names = iceberg-rest
+    gravitino.auxService.iceberg-rest.classpath = iceberg-rest-server/libs, iceberg-rest-server/conf
+    gravitino.auxService.iceberg-rest.host = 0.0.0.0
+    gravitino.auxService.iceberg-rest.httpPort = {{ .Values.gravitino.service.icebergRestPort }}
+    gravitino.auxService.iceberg-rest.catalog-backend = jdbc
+    gravitino.auxService.iceberg-rest.uri = jdbc:mysql://{{ include "gravitino-playground.mysqlFQDN" . }}:{{ .Values.mysql.service.port }}/{{ .Values.mysql.database }}
+    gravitino.auxService.iceberg-rest.warehouse = hdfs://{{ include "gravitino-playground.hdfsFQDN" . }}:{{ .Values.hdfs.service.rpcPort }}/user/iceberg/warehouse/
+    gravitino.auxService.iceberg-rest.jdbc.user = {{ .Values.mysql.user }}
+    gravitino.auxService.iceberg-rest.jdbc.password = {{ .Values.mysql.password }}
+    gravitino.auxService.iceberg-rest.jdbc-driver = com.mysql.cj.jdbc.Driver
+    gravitino.iceberg-rest.catalog-config-provider = dynamic-config-provider
+    gravitino.iceberg-rest.gravitino-uri = http://{{ include "gravitino-playground.gravitinoFQDN" . }}:{{ .Values.gravitino.service.httpPort }}
+    gravitino.iceberg-rest.gravitino-metalake = {{ .Values.gravitino.metalakeName }}
+    gravitino.iceberg-rest.default-catalog-name = catalog_iceberg
+    gravitino.iceberg-rest.gravitino-simple.user-name = {{ .Values.gravitino.serviceAdmins }}
+
+
+  ranger-gravitino-agent.conf: |
+    ranger.plugin.gravitino.service.name = xstore
+    ranger.plugin.gravitino.policy.rest.url = http://{{ include "gravitino-playground.rangerFQDN" . }}:{{ .Values.ranger.service.port }}
+    ranger.plugin.gravitino.gravitino.url = http://{{ include "gravitino-playground.gravitinoFQDN" . }}:{{ .Values.gravitino.service.httpPort }}
+
+  init.sh: |
+    #!/bin/bash
+    set -e
+
+    MYSQL_HOST="{{ include "gravitino-playground.mysqlFQDN" . }}"
+    MYSQL_PORT="{{ .Values.mysql.service.port }}"
+    MYSQL_USER="{{ .Values.gravitino.entityStore.jdbcUser }}"
+    MYSQL_PASS="{{ .Values.gravitino.entityStore.jdbcPassword }}"
+
+    # Copy config files
+    cp /tmp/gravitino/gravitino.conf /root/gravitino/conf
+    cp /tmp/gravitino/ranger-gravitino-agent.conf /root/gravitino/conf
+
+    # Download JDBC drivers if not already present
+    MYSQL_JAR="/root/gravitino/catalogs/jdbc-mysql/libs/mysql-connector-java-8.0.27.jar"
+    PG_JAR="/root/gravitino/catalogs/jdbc-postgresql/libs/postgresql-42.7.2.jar"
+
+    if [ ! -f "$MYSQL_JAR" ]; then
+      echo "Downloading MySQL JDBC driver..."
+      curl -fsSL -o "$MYSQL_JAR" \
+        "https://repo1.maven.org/maven2/mysql/mysql-connector-java/8.0.27/mysql-connector-java-8.0.27.jar"
+    fi
+
+    if [ ! -f "$PG_JAR" ]; then
+      echo "Downloading PostgreSQL JDBC driver..."
+      curl -fsSL -o "$PG_JAR" \
+        "https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.2/postgresql-42.7.2.jar"
+    fi
+
+    # Copy drivers to other catalogs that need them
+    cp "$PG_JAR" /root/gravitino/catalogs/lakehouse-iceberg/libs/ 2>/dev/null || true
+    cp "$MYSQL_JAR" /root/gravitino/catalogs/lakehouse-iceberg/libs/ 2>/dev/null || true
+    cp "$PG_JAR" /root/gravitino/iceberg-rest-server/libs/ 2>/dev/null || true
+    cp "$MYSQL_JAR" /root/gravitino/iceberg-rest-server/libs/ 2>/dev/null || true
+
+    # Ensure required packages are installed
+    apt-get update -qq && apt-get install -y -qq jq host mysql-client || { echo "Failed to install packages" >&2; exit 1; }
+
+    # Create database if it doesn't exist, then load schema
+    echo "Initializing Gravitino MySQL schema..."
+    mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -p"$MYSQL_PASS" \
+      -e "CREATE DATABASE IF NOT EXISTS gravitino_meta;"
+    mysql -h "$MYSQL_HOST" -P "$MYSQL_PORT" -u "$MYSQL_USER" -p"$MYSQL_PASS" \
+      gravitino_meta < /root/gravitino/scripts/mysql/schema-1.1.0-mysql.sql || echo "Schema may already exist, continuing..."
+    echo "Gravitino MySQL schema initialized."
+
+    # Resolve HDFS hostname to IP address and add to /etc/hosts
+    HDFS_FQDN="{{ include "gravitino-playground.hdfsFQDN" . }}"
+    IP=$(host "${HDFS_FQDN}" 2>/dev/null | awk '/has address/ {print $4; exit}')
+    if [ -z "$IP" ]; then
+      IP=$(getent hosts "${HDFS_FQDN}" | awk '{print $1; exit}')
+    fi
+    if [ -z "$IP" ]; then
+      echo "Failed to resolve hostname 'hdfs'" >&2
+      exit 1
+    fi
+    echo "$IP hdfs" >> /etc/hosts
+    echo "Finish initialization"
+    echo "Start the Gravitino Server"
+    {{- if .Values.jvmDebug.enabled }}
+    export GRAVITINO_DEBUG_OPTS="-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:{{ .Values.jvmDebug.gravitino.port }}"
+    {{- end }}
+    /bin/bash /root/gravitino/bin/gravitino.sh start &
+    sleep 3
+    tail -f /root/gravitino/logs/gravitino-server.log
+
+  gravitino-healthcheck.sh: |
+    #!/bin/bash
+    set -ex
+    max_attempts=3
+    attempt=0
+    success=false
+    while [ $attempt -lt $max_attempts ]; do
+      status_code=$(curl -s -o /tmp/gravitino-health-response -w "%{http_code}" -X GET -H "Content-Type: application/json" http://127.0.0.1:{{ .Values.gravitino.service.httpPort }}/api/version || true)
+      response=$(cat /tmp/gravitino-health-response 2>/dev/null || true)
+      if [ "$status_code" = "401" ] || echo "$response" | grep -q "\"code\":0"; then
+        success=true
+        break
+      else
+        echo "Attempt $((attempt + 1)) failed with status ${status_code}..."
+        sleep 1
+      fi
+      ((attempt++))
+    done
+    if [ "$success" = true ]; then
+      exit 0
+    else
+      exit 1
+    fi
+{{- end }}

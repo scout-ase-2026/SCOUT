@@ -1,0 +1,72 @@
+{{- if .Values.doris.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: doris-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: doris
+data:
+  fe.conf: |
+    CUR_DATE=`date +%Y%m%d-%H%M%S`
+    LOG_DIR=${DORIS_HOME}/log
+    JAVA_OPTS_FOR_JDK_17="-Djavax.security.auth.useSubjectCredsOnly=false -Xss4m -Xmx{{ .Values.doris.fe.jvmHeap }} -XX:+UseMembar -XX:SurvivorRatio=8 -XX:MaxTenuringThreshold=7 -XX:+PrintGCDateStamps -XX:+PrintGCDetails -XX:+UseConcMarkSweepGC -XX:+UseParNewGC -XX:+CMSClassUnloadingEnabled -XX:-CMSParallelRemarkEnabled -XX:CMSInitiatingOccupancyFraction=80 -XX:SoftRefLRUPolicyMSPerMB=0 -Xloggc:$LOG_DIR/fe.gc.log.$CUR_DATE"
+    http_port = {{ .Values.doris.fe.httpPort }}
+    rpc_port = {{ .Values.doris.fe.rpcPort }}
+    query_port = {{ .Values.doris.fe.queryPort }}
+    edit_log_port = {{ .Values.doris.fe.editLogPort }}
+    # Single-node mode: lower replication to 1
+    default_replication_num = 1
+    # Metadata
+    meta_dir = ${DORIS_HOME}/doris-meta
+    # Disable tablet checker in single-node dev mode
+    # tablet_checker_interval_ms = 30000
+
+  be.conf: |
+    CUR_DATE=`date +%Y%m%d-%H%M%S`
+    LOG_DIR=${DORIS_HOME}/log
+    JAVA_OPTS_FOR_JDK_17="-Djavax.security.auth.useSubjectCredsOnly=false -Xss4m -Xmx{{ .Values.doris.be.jvmHeap }} -XX:+UseMembar -XX:SurvivorRatio=8 -XX:MaxTenuringThreshold=7 -XX:+PrintGCDateStamps -XX:+PrintGCDetails -XX:+UseConcMarkSweepGC -XX:+UseParNewGC -XX:+CMSClassUnloadingEnabled -XX:-CMSParallelRemarkEnabled -XX:CMSInitiatingOccupancyFraction=80 -XX:SoftRefLRUPolicyMSPerMB=0 -Xloggc:$LOG_DIR/be.gc.log.$CUR_DATE"
+    be_port = {{ .Values.doris.be.port }}
+    webserver_port = {{ .Values.doris.be.webserverPort }}
+    heartbeat_service_port = {{ .Values.doris.be.heartbeatPort }}
+    brpc_port = {{ .Values.doris.be.brpcPort }}
+    storage_root_path = ${DORIS_HOME}/storage
+
+  doris-healthcheck.sh: |
+    #!/bin/bash
+    # Check if FE query port is responding
+    mysql -h 127.0.0.1 -P {{ .Values.doris.fe.queryPort }} -u root --skip-password -e "SHOW FRONTENDS\G" > /dev/null 2>&1
+
+  init-doris.sh: |
+    #!/bin/bash
+    set -e
+    DORIS_HOME=/opt/apache-doris
+
+    echo "=== Starting Doris FE ==="
+    ${DORIS_HOME}/fe/bin/start_fe.sh --daemon
+
+    echo "Waiting for FE to be ready..."
+    for i in $(seq 1 60); do
+      if mysql -h 127.0.0.1 -P {{ .Values.doris.fe.queryPort }} -u root --skip-password -e "SHOW FRONTENDS\G" 2>/dev/null | grep -q "Alive: true"; then
+        echo "FE is ready."
+        break
+      fi
+      echo "  Waiting for FE... ($i/60)"
+      sleep 5
+    done
+
+    echo "=== Starting Doris BE ==="
+    ${DORIS_HOME}/be/bin/start_be.sh --daemon
+
+    sleep 5
+
+    echo "=== Registering BE with FE ==="
+    mysql -h 127.0.0.1 -P {{ .Values.doris.fe.queryPort }} -u root --skip-password -e \
+      "ALTER SYSTEM ADD BACKEND '127.0.0.1:{{ .Values.doris.be.heartbeatPort }}';" 2>/dev/null || \
+      echo "BE may already be registered, continuing..."
+
+    echo "=== Doris startup complete ==="
+    # Keep container running
+    tail -f ${DORIS_HOME}/fe/log/fe.log
+{{- end }}

@@ -1,0 +1,40 @@
+{{- if .Values.polaris.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: polaris-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: polaris
+data:
+  application.properties: |
+    # Polaris Server Configuration
+
+    # HTTP listener
+    quarkus.http.port={{ .Values.polaris.service.apiPort }}
+    quarkus.management.port={{ .Values.polaris.service.mgmtPort }}
+
+    # Persistence
+    polaris.persistence.type={{ .Values.polaris.persistence.type }}
+
+    # Authentication
+    polaris.authentication.type={{ .Values.polaris.authentication.type }}
+    polaris.authentication.token-broker.type={{ .Values.polaris.authentication.tokenBrokerType }}
+    polaris.authentication.token-broker.max-token-generation=PT1H
+
+    # Realm
+    polaris.realm-context.type=default
+    polaris.realm-context.realms=POLARIS
+
+    # Features - supported storage types
+    polaris.features.defaults."SUPPORTED_CATALOG_STORAGE_TYPES"=FILE,S3,GCS,AZURE
+
+    # Logging
+    quarkus.log.console.enable=true
+    quarkus.log.level=INFO
+
+    # CORS - allow all origins for playground use
+    quarkus.http.cors=true
+    quarkus.http.cors.origins=/.*/
+{{- end }}

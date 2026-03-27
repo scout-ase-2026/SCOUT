@@ -1,0 +1,143 @@
+{{- if .Values.hive.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hive
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: hive
+spec:
+  replicas: {{ .Values.hive.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "hive" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "hive" "context" .) | nindent 8 }}
+    spec:
+      initContainers:
+        - name: download-mysql-driver
+          image: {{ .Values.global.busybox.repository }}:{{ .Values.global.busybox.tag }}
+          imagePullPolicy: {{ .Values.global.busybox.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              wget -O /jdbc/mysql-connector-j-8.0.33.jar \
+                "https://repo1.maven.org/maven2/com/mysql/mysql-connector-j/8.0.33/mysql-connector-j-8.0.33.jar"
+          volumeMounts:
+            - name: jdbc-drivers
+              mountPath: /jdbc
+        {{- include "gravitino-playground.waitForInitContainer" (dict
+            "name" "wait-for-hdfs"
+            "deps" (list
+                (dict "label" "HDFS" "host" (include "gravitino-playground.hdfsFQDN" .) "port" (toString .Values.hdfs.service.rpcPort))
+            )
+            "context" .
+        ) | nindent 8 }}
+      containers:
+        # --- Hive Metastore ---
+        - name: hive-metastore
+          image: {{ .Values.images.hive.repository }}:{{ .Values.images.hive.tag }}
+          imagePullPolicy: {{ .Values.images.hive.pullPolicy }}
+          command: ["/bin/bash", "/tmp/hive-scripts/metastore-init.sh"]
+          env:
+            - name: HADOOP_USER_NAME
+              value: "root"
+          ports:
+            - containerPort: 9083
+              name: metastore
+            {{- if .Values.jvmDebug.enabled }}
+            - containerPort: {{ .Values.jvmDebug.hiveMetastore.port }}
+              name: ms-debug
+            {{- end }}
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /tmp/hive-scripts
+            - name: hive-config
+              mountPath: /opt/hive/conf/hive-site.xml
+              subPath: hive-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: jdbc-drivers
+              mountPath: /opt/hive/lib/mysql-connector-j-8.0.33.jar
+              subPath: mysql-connector-j-8.0.33.jar
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          readinessProbe:
+            exec:
+              command: ["bash", "/tmp/hive-scripts/check-metastore.sh"]
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+
+        # --- HiveServer2 ---
+        - name: hiveserver2
+          image: {{ .Values.images.hive.repository }}:{{ .Values.images.hive.tag }}
+          imagePullPolicy: {{ .Values.images.hive.pullPolicy }}
+          command: ["/bin/bash", "/tmp/hive-scripts/hiveserver2-init.sh"]
+          env:
+            - name: HADOOP_USER_NAME
+              value: "root"
+          ports:
+            - containerPort: 10000
+              name: hiveserver2
+            {{- if .Values.jvmDebug.enabled }}
+            - containerPort: {{ .Values.jvmDebug.hiveServer2.port }}
+              name: hs2-debug
+            {{- end }}
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /tmp/hive-scripts
+            - name: hive-config
+              mountPath: /opt/hive/conf/hive-site.xml
+              subPath: hive-site.xml
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: jdbc-drivers
+              mountPath: /opt/hive/lib/mysql-connector-j-8.0.33.jar
+              subPath: mysql-connector-j-8.0.33.jar
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "4Gi"
+          readinessProbe:
+            exec:
+              command: ["bash", "/tmp/hive-scripts/check-hiveserver2.sh"]
+            initialDelaySeconds: 120
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
+      volumes:
+        - name: jdbc-drivers
+          emptyDir: {}
+        - name: init-scripts
+          configMap:
+            name: hive-init-scripts
+            defaultMode: 0755
+        - name: hadoop-config
+          configMap:
+            name: hive-init-scripts
+            items:
+              - key: core-site.xml
+                path: core-site.xml
+        - name: hive-config
+          configMap:
+            name: hive-init-scripts
+            items:
+              - key: hive-site.xml
+                path: hive-site.xml
+{{- end }}

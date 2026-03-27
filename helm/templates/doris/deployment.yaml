@@ -1,0 +1,96 @@
+{{- if .Values.doris.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doris
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: doris
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "doris" "context" .) | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "doris" "context" .) | nindent 8 }}
+    spec:
+      initContainers:
+        - name: sysctl-init
+          image: {{ .Values.global.busybox.repository }}:{{ .Values.global.busybox.tag }}
+          imagePullPolicy: {{ .Values.global.busybox.pullPolicy }}
+          command: ["sh", "-c", "sysctl -w vm.max_map_count=2000000 || true"]
+          securityContext:
+            privileged: true
+      containers:
+        - name: doris
+          image: {{ .Values.images.doris.repository }}:{{ .Values.images.doris.tag }}
+          imagePullPolicy: {{ .Values.images.doris.pullPolicy }}
+          command: ["/bin/bash", "/tmp/doris-config/init-doris.sh"]
+          env:
+            - name: FE_SERVERS
+              value: "fe1:127.0.0.1:{{ .Values.doris.fe.editLogPort }}"
+            - name: FE_ID
+              value: "1"
+          ports:
+            - containerPort: {{ .Values.doris.fe.queryPort }}
+              name: fe-mysql
+            - containerPort: {{ .Values.doris.fe.httpPort }}
+              name: fe-http
+            - containerPort: {{ .Values.doris.fe.rpcPort }}
+              name: fe-rpc
+            - containerPort: {{ .Values.doris.be.port }}
+              name: be-thrift
+            - containerPort: {{ .Values.doris.be.webserverPort }}
+              name: be-http
+            - containerPort: {{ .Values.doris.be.heartbeatPort }}
+              name: be-heartbeat
+          volumeMounts:
+            - name: doris-config
+              mountPath: /tmp/doris-config
+            - name: fe-conf
+              mountPath: /opt/apache-doris/fe/conf/fe.conf
+              subPath: fe.conf
+            - name: be-conf
+              mountPath: /opt/apache-doris/be/conf/be.conf
+              subPath: be.conf
+          {{- with .Values.doris.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            exec:
+              command: ["/bin/bash", "/tmp/doris-config/doris-healthcheck.sh"]
+            initialDelaySeconds: 120
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            tcpSocket:
+              port: fe-mysql
+            initialDelaySeconds: 90
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 10
+      volumes:
+        - name: doris-config
+          configMap:
+            name: doris-config
+            defaultMode: 0755
+        - name: fe-conf
+          configMap:
+            name: doris-config
+            items:
+              - key: fe.conf
+                path: fe.conf
+        - name: be-conf
+          configMap:
+            name: doris-config
+            items:
+              - key: be.conf
+                path: be.conf
+{{- end }}

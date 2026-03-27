@@ -1,0 +1,168 @@
+{{- if .Values.trino.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: trino
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: trino
+spec:
+  replicas: {{ .Values.trino.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "trino" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "trino" "context" .) | nindent 8 }}
+    spec:
+      initContainers:
+        {{- include "gravitino-playground.waitForInitContainer" (dict
+            "name" "wait-for-deps"
+            "deps" (list
+                (dict "label" "Hive"      "host" (include "gravitino-playground.hiveFQDN" .)      "port" "10000")
+                (dict "label" "Gravitino" "host" (include "gravitino-playground.gravitinoFQDN" .) "port" (toString .Values.gravitino.service.httpPort))
+            )
+            "context" .
+        ) | nindent 8 }}
+        - name: download-gravitino-connector
+          image: {{ .Values.global.busybox.repository }}:{{ .Values.global.busybox.tag }}
+          imagePullPolicy: {{ .Values.global.busybox.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              wget -O /tmp/connector.tar.gz \
+                "https://downloads.apache.org/gravitino/{{ .Values.trino.gravitinoConnector.version }}/gravitino-trino-connector-{{ .Values.trino.gravitinoConnector.version }}.tar.gz"
+              mkdir -p /plugins/gravitino
+              tar xzf /tmp/connector.tar.gz -C /plugins/gravitino --strip-components=1
+              rm /tmp/connector.tar.gz
+              echo "Gravitino connector {{ .Values.trino.gravitinoConnector.version }} installed"
+              ls -la /plugins/gravitino/
+          volumeMounts:
+            - name: gravitino-plugin
+              mountPath: /plugins/gravitino
+      containers:
+        - name: trino
+          image: {{ .Values.images.trino.repository }}:{{ .Values.images.trino.tag }}
+          imagePullPolicy: {{ .Values.images.trino.pullPolicy }}
+          command: ["/bin/bash", "/tmp/trino/init.sh"]
+          env:
+            - name: CATALOG_MANAGEMENT
+              value: "dynamic"
+            - name: HADOOP_USER_NAME
+              value: "root"
+            - name: GRAVITINO_HOST_IP
+              value: {{ include "gravitino-playground.gravitinoFQDN" . | quote }}
+            - name: GRAVITINO_HOST_PORT
+              value: {{ .Values.gravitino.service.httpPort | quote }}
+            - name: GRAVITINO_METALAKE_NAME
+              value: {{ .Values.gravitino.metalakeName | quote }}
+            - name: HIVE_HOST_IP
+              value: {{ include "gravitino-playground.hiveFQDN" . | quote }}
+            - name: MYSQL_HOST_IP
+              value: {{ include "gravitino-playground.mysqlFQDN" . | quote }}
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: mysql-user
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: mysql-password
+            - name: POSTGRES_HOST_IP
+              value: {{ include "gravitino-playground.postgresqlFQDN" . | quote }}
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: postgresql-user
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: postgresql-password
+          ports:
+            - containerPort: {{ .Values.trino.service.port }}
+              name: http
+            {{- if .Values.jvmDebug.enabled }}
+            - containerPort: {{ .Values.jvmDebug.trino.port }}
+              name: jvm-debug
+            {{- end }}
+          volumeMounts:
+            - name: trino-init
+              mountPath: /tmp/trino/init.sh
+              subPath: init.sh
+            - name: trino-sql
+              mountPath: /tmp/trino/init.sql
+              subPath: init.sql
+            - name: common-scripts
+              mountPath: /tmp/common
+            - name: healthcheck
+              mountPath: /tmp/healthcheck
+            - name: gravitino-plugin
+              mountPath: /usr/lib/trino/plugin/gravitino
+            {{- if .Values.trino.ranger.enabled }}
+            - name: ranger-config
+              mountPath: /tmp/trino-ranger
+            {{- end }}
+          {{- with .Values.trino.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            exec:
+              command: ["bash", "/tmp/healthcheck/trino-healthcheck.sh"]
+            initialDelaySeconds: 120
+            periodSeconds: 15
+            timeoutSeconds: 60
+            failureThreshold: 10
+          readinessProbe:
+            exec:
+              command: ["bash", "/tmp/healthcheck/trino-healthcheck.sh"]
+            initialDelaySeconds: 120
+            periodSeconds: 15
+            timeoutSeconds: 60
+            failureThreshold: 10
+      volumes:
+        - name: trino-init
+          configMap:
+            name: trino-config
+            defaultMode: 0755
+            items:
+              - key: init.sh
+                path: init.sh
+        - name: trino-sql
+          configMap:
+            name: trino-init-sql
+            defaultMode: 0755
+        - name: common-scripts
+          configMap:
+            name: {{ .Release.Name }}-shared-scripts
+            defaultMode: 0755
+        - name: healthcheck
+          configMap:
+            name: trino-config
+            defaultMode: 0755
+            items:
+              - key: trino-healthcheck.sh
+                path: trino-healthcheck.sh
+        - name: gravitino-plugin
+          emptyDir: {}
+        {{- if .Values.trino.ranger.enabled }}
+        - name: ranger-config
+          configMap:
+            name: trino-config
+            defaultMode: 0644
+            items:
+              - key: access-control.properties
+                path: access-control.properties
+              - key: ranger-trino-security.xml
+                path: ranger-trino-security.xml
+              - key: ranger-trino-audit.xml
+                path: ranger-trino-audit.xml
+        {{- end }}
+{{- end }}

@@ -1,0 +1,96 @@
+{{- if .Values.spark.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spark
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: spark
+spec:
+  replicas: {{ .Values.spark.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "spark" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "spark" "context" .) | nindent 8 }}
+    spec:
+      initContainers:
+        {{- include "gravitino-playground.waitForInitContainer" (dict
+            "name" "wait-for-gravitino"
+            "deps" (list
+                (dict "label" "Gravitino" "host" (include "gravitino-playground.gravitinoFQDN" .) "port" (toString .Values.gravitino.service.httpPort))
+            )
+            "context" .
+        ) | nindent 8 }}
+      containers:
+        - name: spark
+          image: {{ .Values.images.spark.repository }}:{{ .Values.images.spark.tag }}
+          imagePullPolicy: {{ .Values.images.spark.pullPolicy }}
+          command: ["/bin/bash", "/tmp/spark/init.sh"]
+          env:
+            - name: HADOOP_USER_NAME
+              value: "root"
+            - name: HIVE_HOST_IP
+              value: {{ include "gravitino-playground.hiveFQDN" . | quote }}
+            - name: MYSQL_HOST_IP
+              value: {{ include "gravitino-playground.mysqlFQDN" . | quote }}
+            - name: SPARK_CONNECTOR_JAR
+              value: {{ .Values.spark.connectorJar | quote }}
+            - name: GRAVITINO_VERSION
+              value: {{ .Values.spark.gravitinoVersion | quote }}
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: mysql-user
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: mysql-password
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: postgresql-user
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: postgresql-password
+          ports:
+            - containerPort: {{ .Values.spark.service.port }}
+              name: spark-ui
+            {{- if .Values.jvmDebug.enabled }}
+            - containerPort: {{ .Values.jvmDebug.spark.port }}
+              name: jvm-debug
+            {{- end }}
+          volumeMounts:
+            - name: spark-config
+              mountPath: /tmp/spark/spark-defaults.conf
+              subPath: spark-defaults.conf
+            - name: spark-config
+              mountPath: /tmp/spark/spark-env.sh
+              subPath: spark-env.sh
+            - name: spark-config
+              mountPath: /tmp/spark/init.sh
+              subPath: init.sh
+            - name: common-scripts
+              mountPath: /tmp/common
+          {{- with .Values.spark.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: spark-config
+          configMap:
+            name: spark-config
+            defaultMode: 0755
+        - name: common-scripts
+          configMap:
+            name: {{ .Release.Name }}-shared-scripts
+            defaultMode: 0755
+{{- end }}

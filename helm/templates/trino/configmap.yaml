@@ -1,0 +1,131 @@
+{{- if .Values.trino.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: trino-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: trino
+data:
+  init.sh: |
+    #!/bin/bash
+
+    # Initialize metalake and catalogs via Gravitino API (non-fatal if it fails)
+    sh /tmp/common/init_metalake_catalog.sh || echo "Warning: metalake/catalog init had errors, continuing..."
+
+    # Create gravitino catalog config (env vars substituted at runtime)
+    cat > /etc/trino/catalog/gravitino.properties <<PROPS
+    connector.name = gravitino
+    gravitino.uri = http://${GRAVITINO_HOST_IP}:${GRAVITINO_HOST_PORT}
+    gravitino.metalake = ${GRAVITINO_METALAKE_NAME}
+    gravitino.trino.skip-version-validation = true
+    PROPS
+
+    # Static hive_direct catalog with HDFS access via FQDN
+    printf 'connector.name=hive\nhive.metastore.uri=thrift://{{ include "gravitino-playground.hiveFQDN" . }}:9083\nfs.hadoop.enabled=true\nhive.config.resources=/etc/trino/hdfs-site.xml\n' > /etc/trino/catalog/hive_direct.properties
+    printf '<?xml version="1.0"?>\n<configuration>\n<property><name>fs.defaultFS</name><value>hdfs://{{ include "gravitino-playground.hdfsFQDN" . }}:{{ .Values.hdfs.service.rpcPort }}</value></property>\n<property><name>dfs.client.use.datanode.hostname</name><value>true</value></property>\n</configuration>\n' > /etc/trino/hdfs-site.xml
+
+    # Add HADOOP_USER_NAME to JVM config
+    echo "-DHADOOP_USER_NAME=root" >> /etc/trino/jvm.config
+
+    {{- if .Values.jvmDebug.enabled }}
+    # Add JVM remote debug agent
+    echo "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:{{ .Values.jvmDebug.trino.port }}" >> /etc/trino/jvm.config
+    {{- end }}
+
+    {{- if .Values.trino.ranger.enabled }}
+    # Copy Ranger access control config into Trino config dir
+    cp /tmp/trino-ranger/access-control.properties /etc/trino/access-control.properties
+    cp /tmp/trino-ranger/ranger-trino-security.xml /etc/trino/ranger-trino-security.xml
+    cp /tmp/trino-ranger/ranger-trino-audit.xml /etc/trino/ranger-trino-audit.xml
+    {{- end }}
+
+    # Start Trino
+    nohup /usr/lib/trino/bin/run-trino &
+
+    counter=0
+    while [ $counter -le 240 ]; do
+      counter=$((counter + 1))
+      trino_ready=$(trino --execute "SHOW CATALOGS LIKE 'catalog_hive'" 2>/dev/null | grep "catalog_hive" | wc -l)
+      if [ "$trino_ready" -eq 0 ]; then
+        echo "Wait for the initialization of services"
+        sleep 5
+      else
+        # Create schema - tolerate failure if schema already exists or HDFS issues
+        trino --execute "create schema if not exists catalog_hive.sales with (location = 'hdfs://{{ include "gravitino-playground.hdfsFQDN" . }}:{{ .Values.hdfs.service.rpcPort }}/user/hive/warehouse/sales.db');" || echo "Warning: create schema failed, may already exist"
+        echo "Import the data of the Hive warehouse"
+        trino </tmp/trino/init.sql || echo "Warning: some init SQL statements may have failed"
+        echo "Import ends"
+        tail -f /dev/null
+      fi
+    done
+    exit 1
+
+  trino-healthcheck.sh: |
+    #!/bin/bash
+    # Lightweight health check using Trino's REST API (no query execution)
+    code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:{{ .Values.trino.service.port }}/v1/info)
+    if [ "$code" = "200" ]; then
+      exit 0
+    else
+      exit 1
+    fi
+
+  {{- if .Values.trino.ranger.enabled }}
+  access-control.properties: |
+    access-control.name=ranger
+    ranger.service.name={{ .Values.trino.ranger.serviceName }}
+    ranger.plugin.config.resource=/etc/trino/ranger-trino-security.xml,/etc/trino/ranger-trino-audit.xml
+
+  ranger-trino-security.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property>
+        <name>ranger.plugin.trino.service.name</name>
+        <value>{{ .Values.trino.ranger.serviceName }}</value>
+      </property>
+      <property>
+        <name>ranger.plugin.trino.policy.rest.url</name>
+        <value>http://{{ include "gravitino-playground.rangerFQDN" . }}:{{ .Values.ranger.service.port }}</value>
+      </property>
+      <property>
+        <name>ranger.plugin.trino.policy.pollIntervalMs</name>
+        <value>30000</value>
+      </property>
+      <property>
+        <name>ranger.plugin.trino.policy.cache.dir</name>
+        <value>/tmp/ranger-trino-cache</value>
+      </property>
+      <property>
+        <name>ranger.plugin.trino.super.users</name>
+        <value>{{ .Values.trino.ranger.superUsers }}</value>
+      </property>
+      <property>
+        <name>ranger.plugin.trino.use.rangerGroups</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>ranger.plugin.trino.access.cluster.name</name>
+        <value>trino-k8s</value>
+      </property>
+    </configuration>
+
+  ranger-trino-audit.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <configuration>
+      <property>
+        <name>xasecure.audit.is.enabled</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>xasecure.audit.destination.log4j</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>xasecure.audit.destination.log4j.logger</name>
+        <value>ranger.audit</value>
+      </property>
+    </configuration>
+  {{- end }}
+{{- end }}

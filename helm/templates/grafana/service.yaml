@@ -1,0 +1,18 @@
+{{- if .Values.grafana.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: grafana
+spec:
+  type: {{ .Values.grafana.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "grafana" "context" .) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.grafana.service.port }}
+      targetPort: 3000
+{{- end }}

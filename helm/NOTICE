@@ -1,0 +1,9 @@
+Apache Gravitino Playground
+Copyright 2024 The Apache Software Foundation
+
+This product includes software developed at
+The Apache Software Foundation (http://www.apache.org/).
+
+The Helm chart templates in this directory are derived from
+Apache Gravitino Playground (https://github.com/apache/gravitino-playground)
+and modified for experiment configuration injection.

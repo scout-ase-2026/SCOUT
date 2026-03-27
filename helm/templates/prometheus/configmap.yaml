@@ -1,0 +1,20 @@
+{{- if .Values.prometheus.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+
+    scrape_configs:
+      - job_name: 'gravitino'
+        static_configs:
+          - targets: ['{{ include "gravitino-playground.gravitinoFQDN" . }}:{{ .Values.gravitino.service.httpPort }}']
+        metrics_path: '/prometheus/metrics'
+{{- end }}

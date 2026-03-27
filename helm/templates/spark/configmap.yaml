@@ -1,0 +1,43 @@
+{{- if .Values.spark.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: spark-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: spark
+data:
+  spark-defaults.conf: |
+    spark.plugins org.apache.gravitino.spark.connector.plugin.GravitinoSparkPlugin
+    spark.sql.gravitino.uri http://{{ include "gravitino-playground.gravitinoFQDN" . }}:{{ .Values.gravitino.service.httpPort }}
+    spark.sql.gravitino.metalake {{ .Values.gravitino.metalakeName }}
+    spark.sql.gravitino.enableIcebergSupport true
+    spark.sql.extensions org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions
+    spark.sql.catalog.catalog_rest org.apache.iceberg.spark.SparkCatalog
+    spark.sql.catalog.catalog_rest.type rest
+    spark.sql.catalog.catalog_rest.uri http://{{ include "gravitino-playground.gravitinoFQDN" . }}:{{ .Values.gravitino.service.icebergRestPort }}/iceberg/
+    spark.locality.wait.node 0
+    spark.sql.warehouse.dir hdfs://{{ include "gravitino-playground.hdfsFQDN" . }}:{{ .Values.hdfs.service.rpcPort }}/user/hive/warehouse
+    spark.sql.catalog.catalog_hive.spark.sql.hive.metastore.jars path
+    spark.sql.catalog.catalog_hive.spark.sql.hive.metastore.jars.path file:///opt/spark/jars/*
+
+  spark-env.sh: |
+    export HADOOP_USER_NAME=anonymous
+    {{- if .Values.jvmDebug.enabled }}
+    export SPARK_SUBMIT_OPTS="$SPARK_SUBMIT_OPTS -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:{{ .Values.jvmDebug.spark.port }}"
+    {{- end }}
+
+  init.sh: |
+    #!/bin/bash
+    mkdir -p /opt/spark/conf
+    cp /tmp/spark/spark-defaults.conf /opt/spark/conf
+    cp /tmp/spark/spark-env.sh /opt/spark/conf
+
+    cp /tmp/spark/packages/iceberg-spark-runtime-3.4_2.12-1.5.2.jar /opt/spark/jars/iceberg-spark-runtime-3.4_2.12-1.5.2.jar
+    cp /tmp/spark/packages/${SPARK_CONNECTOR_JAR} /opt/spark/jars/${SPARK_CONNECTOR_JAR}
+    cp /tmp/spark/packages/mysql-connector-java-8.0.27.jar /opt/spark/jars/mysql-connector-java-8.0.27.jar
+    cp /tmp/spark/packages/kyuubi-spark-authz-shaded_2.12-1.9.2.jar /opt/spark/jars/kyuubi-spark-authz-shaded_2.12-1.9.2.jar
+    sh /tmp/common/init_metalake_catalog.sh
+    tail -f /dev/null
+{{- end }}

@@ -1,0 +1,35 @@
+{{- if .Values.mysql.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: mysql
+data:
+  init.sql: |
+    GRANT ALL PRIVILEGES on *.* to '{{ .Values.mysql.user }}'@'%';
+    FLUSH PRIVILEGES;
+    CREATE DATABASE IF NOT EXISTS `demo_llamaindex`;
+    CREATE TABLE IF NOT EXISTS `demo_llamaindex`.`city_stats`  (
+      `city_name` text,
+      `population` int DEFAULT NULL,
+      `country` text
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+    INSERT INTO `demo_llamaindex`.`city_stats` (city_name, population, country) VALUES ("Toronto", 2930000, "Canada");
+    INSERT INTO `demo_llamaindex`.`city_stats` (city_name, population, country) VALUES ("Tokyo", 13960000, "Japan");
+    INSERT INTO `demo_llamaindex`.`city_stats` (city_name, population, country) VALUES ("Berlin", 3645000, "Germany");
+
+  mysql-healthcheck.sh: |
+    #!/bin/bash
+    set -ex
+    mysqladmin ping -h localhost -p${MYSQL_ROOT_PASSWORD}
+    if [ $? -eq 0 ]; then
+      echo "MySQL container started successfully."
+      exit 0
+    else
+      echo "MySQL container has not started yet."
+      exit 1
+    fi
+{{- end }}

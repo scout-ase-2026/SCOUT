@@ -1,0 +1,95 @@
+{{- if .Values.mysql.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mysql
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: mysql
+spec:
+  replicas: {{ .Values.mysql.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "mysql" "context" .) | nindent 6 }}
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "mysql" "context" .) | nindent 8 }}
+    spec:
+      containers:
+        - name: mysql
+          image: {{ .Values.images.mysql.repository }}:{{ .Values.images.mysql.tag }}
+          imagePullPolicy: {{ .Values.images.mysql.pullPolicy }}
+          args:
+            - "--default-authentication-plugin=mysql_native_password"
+            - "--character-set-server=utf8mb4"
+            - "--collation-server=utf8mb4_general_ci"
+            - "--explicit_defaults_for_timestamp=true"
+            - "--lower_case_table_names=1"
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: mysql-root-password
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: mysql-user
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: mysql-password
+            - name: MYSQL_DATABASE
+              value: {{ .Values.mysql.database | quote }}
+          ports:
+            - containerPort: 3306
+              name: mysql
+          volumeMounts:
+            - name: mysql-data
+              mountPath: /var/lib/mysql
+            - name: init-sql
+              mountPath: /docker-entrypoint-initdb.d
+            - name: healthcheck
+              mountPath: /tmp/healthcheck
+          {{- with .Values.mysql.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            exec:
+              command: ["/bin/bash", "/tmp/healthcheck/mysql-healthcheck.sh"]
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 60
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command: ["/bin/bash", "/tmp/healthcheck/mysql-healthcheck.sh"]
+            initialDelaySeconds: 20
+            periodSeconds: 5
+            timeoutSeconds: 60
+            failureThreshold: 5
+      volumes:
+        - name: mysql-data
+          persistentVolumeClaim:
+            claimName: mysql-data
+        - name: init-sql
+          configMap:
+            name: mysql-config
+            items:
+              - key: init.sql
+                path: init.sql
+        - name: healthcheck
+          configMap:
+            name: mysql-config
+            defaultMode: 0755
+            items:
+              - key: mysql-healthcheck.sh
+                path: mysql-healthcheck.sh
+{{- end }}

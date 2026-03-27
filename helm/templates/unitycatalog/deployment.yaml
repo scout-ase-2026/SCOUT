@@ -1,0 +1,47 @@
+{{- if .Values.unitycatalog.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: unitycatalog
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: unitycatalog
+spec:
+  replicas: {{ .Values.unitycatalog.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "unitycatalog" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "unitycatalog" "context" .) | nindent 8 }}
+    spec:
+      containers:
+        - name: unitycatalog
+          image: {{ .Values.images.unitycatalog.repository }}:{{ .Values.images.unitycatalog.tag }}
+          imagePullPolicy: {{ .Values.images.unitycatalog.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.unitycatalog.service.port }}
+              name: http
+          {{- with .Values.unitycatalog.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /api/2.1/unity-catalog/catalogs
+              port: {{ .Values.unitycatalog.service.port }}
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/2.1/unity-catalog/catalogs
+              port: {{ .Values.unitycatalog.service.port }}
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 6
+{{- end }}

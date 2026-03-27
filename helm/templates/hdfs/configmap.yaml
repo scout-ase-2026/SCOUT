@@ -1,0 +1,150 @@
+{{- if .Values.hdfs.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hdfs-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: hdfs
+data:
+  bootstrap.sh: |
+    #!/bin/bash
+    export HADOOP_HOME=/opt/hadoop
+    export HADOOP_CONF_DIR=/opt/hadoop/etc/hadoop
+    export PATH=$HADOOP_HOME/bin:$PATH
+
+    # Format NameNode (skip if already formatted)
+    if [ ! -d /opt/hadoop/data/namenode/current ]; then
+      echo "Formatting NameNode..."
+      hdfs namenode -format -nonInteractive -force
+    fi
+
+    # Start NameNode in background
+    echo "Starting NameNode..."
+    hdfs namenode &
+    NAMENODE_PID=$!
+
+    # Wait for NameNode to be reachable
+    echo "Waiting for NameNode to start..."
+    sleep 10
+
+    # Start DataNode in background
+    echo "Starting DataNode..."
+    hdfs datanode &
+    DATANODE_PID=$!
+
+    # Wait for HDFS to leave safe mode
+    echo "Waiting for HDFS safe mode to exit..."
+    for i in $(seq 1 60); do
+      if hdfs dfsadmin -safemode get 2>/dev/null | grep -q "OFF"; then
+        echo "Safe mode is OFF"
+        break
+      fi
+      echo "Waiting for safe mode to exit... ($i)"
+      sleep 5
+    done
+
+    # Create directories
+    hdfs dfs -mkdir -p /user/gravitino
+    hdfs dfs -mkdir -p /user/iceberg/warehouse
+    hdfs dfs -chmod 777 /user/iceberg/warehouse/
+    hdfs dfs -mkdir -p /user/hive/warehouse
+    hdfs dfs -chmod 777 /user/hive/warehouse/
+
+    useradd lisa 2>/dev/null || true
+    useradd manager 2>/dev/null || true
+    useradd anonymous 2>/dev/null || true
+
+    echo "HDFS started successfully"
+    # Keep container alive — wait on NameNode
+    wait $NAMENODE_PID
+
+  check-hdfs.sh: |
+    #!/bin/bash
+    # Check NameNode RPC port is open
+    bash -c "echo >/dev/tcp/localhost/{{ .Values.hdfs.service.rpcPort }}"
+
+  core-site.xml: |
+    <configuration>
+      <!-- Use localhost so DataNode connects to NameNode directly within the pod.
+           External clients (Hive, Trino, Gravitino) have their own core-site.xml
+           that uses the K8s service FQDN. -->
+      <property>
+        <name>fs.defaultFS</name>
+        <value>hdfs://localhost:{{ .Values.hdfs.service.rpcPort }}</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.hive.hosts</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.hive.groups</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.root.groups</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.root.hosts</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.gravitino.groups</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.gravitino.hosts</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>fs.permissions.umask-mode</name>
+        <value>002</value>
+      </property>
+    </configuration>
+
+  hdfs-site.xml: |
+    <configuration>
+      <property>
+        <name>dfs.replication</name>
+        <value>1</value>
+      </property>
+      <property>
+        <name>dfs.namenode.name.dir</name>
+        <value>file:///opt/hadoop/data/namenode</value>
+      </property>
+      <property>
+        <name>dfs.datanode.data.dir</name>
+        <value>file:///opt/hadoop/data/datanode</value>
+      </property>
+      <property>
+        <name>dfs.permissions.superusergroup</name>
+        <value>root</value>
+      </property>
+      <property>
+        <name>dfs.namenode.rpc-bind-host</name>
+        <value>0.0.0.0</value>
+      </property>
+      <property>
+        <name>dfs.namenode.http-bind-host</name>
+        <value>0.0.0.0</value>
+      </property>
+      <property>
+        <name>dfs.datanode.address</name>
+        <value>0.0.0.0:{{ .Values.hdfs.service.dataPort }}</value>
+      </property>
+      <property>
+        <name>dfs.datanode.hostname</name>
+        <value>{{ include "gravitino-playground.hdfsFQDN" . }}</value>
+      </property>
+      <property>
+        <name>dfs.client.use.datanode.hostname</name>
+        <value>true</value>
+      </property>
+      <property>
+        <name>dfs.namenode.datanode.registration.ip-hostname-check</name>
+        <value>false</value>
+      </property>
+    </configuration>
+{{- end }}

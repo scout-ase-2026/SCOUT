@@ -1,0 +1,29 @@
+{{- if .Values.gravitino.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: gravitino
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: gravitino
+spec:
+  type: {{ .Values.gravitino.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "gravitino" "context" .) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.gravitino.service.httpPort }}
+      targetPort: {{ .Values.gravitino.service.httpPort }}
+      {{- if eq .Values.gravitino.service.type "NodePort" }}
+      nodePort: {{ .Values.gravitino.service.nodePort }}
+      {{- end }}
+    - name: iceberg-rest
+      port: {{ .Values.gravitino.service.icebergRestPort }}
+      targetPort: {{ .Values.gravitino.service.icebergRestPort }}
+    {{- if .Values.jvmDebug.enabled }}
+    - name: jvm-debug
+      port: {{ .Values.jvmDebug.gravitino.port }}
+      targetPort: {{ .Values.jvmDebug.gravitino.port }}
+    {{- end }}
+{{- end }}

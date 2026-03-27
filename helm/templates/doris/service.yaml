@@ -1,0 +1,24 @@
+{{- if .Values.doris.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: doris
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: doris
+spec:
+  type: {{ .Values.doris.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "doris" "context" .) | nindent 4 }}
+  ports:
+    - name: fe-mysql
+      port: {{ .Values.doris.fe.queryPort }}
+      targetPort: {{ .Values.doris.fe.queryPort }}
+    - name: fe-http
+      port: {{ .Values.doris.fe.httpPort }}
+      targetPort: {{ .Values.doris.fe.httpPort }}
+    - name: be-http
+      port: {{ .Values.doris.be.webserverPort }}
+      targetPort: {{ .Values.doris.be.webserverPort }}
+{{- end }}

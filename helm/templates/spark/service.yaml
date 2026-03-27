@@ -1,0 +1,23 @@
+{{- if .Values.spark.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: spark
+spec:
+  type: {{ .Values.spark.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "spark" "context" .) | nindent 4 }}
+  ports:
+    - name: spark-ui
+      port: {{ .Values.spark.service.port }}
+      targetPort: {{ .Values.spark.service.port }}
+    {{- if .Values.jvmDebug.enabled }}
+    - name: jvm-debug
+      port: {{ .Values.jvmDebug.spark.port }}
+      targetPort: {{ .Values.jvmDebug.spark.port }}
+    {{- end }}
+{{- end }}

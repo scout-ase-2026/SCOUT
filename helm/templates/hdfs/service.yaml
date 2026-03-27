@@ -1,0 +1,27 @@
+{{- if .Values.hdfs.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: hdfs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: hdfs
+spec:
+  type: {{ .Values.hdfs.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "hdfs" "context" .) | nindent 4 }}
+  ports:
+    - name: hdfs-rpc
+      port: {{ .Values.hdfs.service.rpcPort }}
+      targetPort: {{ .Values.hdfs.service.rpcPort }}
+    - name: namenode-web
+      port: {{ .Values.hdfs.service.webPort }}
+      targetPort: {{ .Values.hdfs.service.webPort }}
+    - name: datanode
+      port: {{ .Values.hdfs.service.dataPort }}
+      targetPort: {{ .Values.hdfs.service.dataPort }}
+    - name: datanode-http
+      port: 9864
+      targetPort: 9864
+{{- end }}

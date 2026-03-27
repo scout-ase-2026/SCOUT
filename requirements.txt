@@ -1,0 +1,4 @@
+requests
+pymysql
+psycopg2-binary
+click

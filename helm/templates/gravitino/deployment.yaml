@@ -1,0 +1,90 @@
+{{- if .Values.gravitino.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gravitino
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: gravitino
+spec:
+  replicas: {{ .Values.gravitino.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "gravitino" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "gravitino" "context" .) | nindent 8 }}
+    spec:
+      initContainers:
+        {{- include "gravitino-playground.waitForInitContainer" (dict
+            "name" "wait-for-deps"
+            "deps" (list
+                (dict "label" "MySQL"    "host" (include "gravitino-playground.mysqlFQDN" .)    "port" (toString .Values.mysql.service.port))
+                (dict "label" "Hive"     "host" (include "gravitino-playground.hiveFQDN" .)     "port" "10000")
+            )
+            "context" .
+        ) | nindent 8 }}
+      containers:
+        - name: gravitino
+          image: {{ .Values.images.gravitino.repository }}:{{ .Values.images.gravitino.tag }}
+          imagePullPolicy: {{ .Values.images.gravitino.pullPolicy }}
+          command: ["/bin/bash", "/tmp/gravitino/init.sh"]
+          ports:
+            - containerPort: {{ .Values.gravitino.service.httpPort }}
+              name: http
+            - containerPort: {{ .Values.gravitino.service.icebergRestPort }}
+              name: iceberg-rest
+            {{- if .Values.jvmDebug.enabled }}
+            - containerPort: {{ .Values.jvmDebug.gravitino.port }}
+              name: jvm-debug
+            {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /tmp/gravitino/gravitino.conf
+              subPath: gravitino.conf
+            - name: config
+              mountPath: /tmp/gravitino/init.sh
+              subPath: init.sh
+            - name: config
+              mountPath: /tmp/gravitino/ranger-gravitino-agent.conf
+              subPath: ranger-gravitino-agent.conf
+            - name: healthcheck
+              mountPath: /tmp/healthcheck
+            - name: gravitino-data
+              mountPath: /root/gravitino/data
+          {{- with .Values.gravitino.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            exec:
+              command: ["bash", "/tmp/healthcheck/gravitino-healthcheck.sh"]
+            initialDelaySeconds: 90
+            periodSeconds: 10
+            timeoutSeconds: 60
+            failureThreshold: 10
+          readinessProbe:
+            exec:
+              command: ["bash", "/tmp/healthcheck/gravitino-healthcheck.sh"]
+            initialDelaySeconds: 90
+            periodSeconds: 10
+            timeoutSeconds: 60
+            failureThreshold: 10
+      volumes:
+        - name: config
+          configMap:
+            name: gravitino-config
+            defaultMode: 0755
+        - name: healthcheck
+          configMap:
+            name: gravitino-config
+            defaultMode: 0755
+            items:
+              - key: gravitino-healthcheck.sh
+                path: gravitino-healthcheck.sh
+        - name: gravitino-data
+          persistentVolumeClaim:
+            claimName: gravitino-data
+{{- end }}

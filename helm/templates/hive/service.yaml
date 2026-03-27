@@ -1,0 +1,29 @@
+{{- if .Values.hive.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: hive
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: hive
+spec:
+  type: {{ .Values.hive.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "hive" "context" .) | nindent 4 }}
+  ports:
+    - name: metastore
+      port: 9083
+      targetPort: 9083
+    - name: hiveserver2
+      port: 10000
+      targetPort: 10000
+    {{- if .Values.jvmDebug.enabled }}
+    - name: metastore-debug
+      port: {{ .Values.jvmDebug.hiveMetastore.port }}
+      targetPort: {{ .Values.jvmDebug.hiveMetastore.port }}
+    - name: hs2-debug
+      port: {{ .Values.jvmDebug.hiveServer2.port }}
+      targetPort: {{ .Values.jvmDebug.hiveServer2.port }}
+    {{- end }}
+{{- end }}

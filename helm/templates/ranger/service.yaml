@@ -1,0 +1,26 @@
+{{- if .Values.ranger.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: ranger
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: ranger
+spec:
+  type: {{ .Values.ranger.service.type }}
+  selector:
+    {{- include "gravitino-playground.selectorLabels" (dict "component" "ranger" "context" .) | nindent 4 }}
+  ports:
+    - name: ranger-ui
+      port: {{ .Values.ranger.service.port }}
+      targetPort: 6080
+      {{- if eq .Values.ranger.service.type "NodePort" }}
+      nodePort: {{ .Values.ranger.service.nodePort }}
+      {{- end }}
+    {{- if .Values.jvmDebug.enabled }}
+    - name: jvm-debug
+      port: {{ .Values.jvmDebug.ranger.port }}
+      targetPort: {{ .Values.jvmDebug.ranger.port }}
+    {{- end }}
+{{- end }}

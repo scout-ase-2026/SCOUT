@@ -1,0 +1,123 @@
+{{- if .Values.hive.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hive-init-scripts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: hive
+data:
+  metastore-init.sh: |
+    #!/bin/bash
+    set -e
+
+    # Wait for HDFS to be ready
+    until bash -c "echo >/dev/tcp/{{ include "gravitino-playground.hdfsFQDN" . }}/{{ .Values.hdfs.service.rpcPort }}" 2>/dev/null; do
+      echo "Waiting for HDFS..."
+      sleep 3
+    done
+
+    # Wait for MySQL to be ready
+    until bash -c "echo >/dev/tcp/{{ include "gravitino-playground.mysqlFQDN" . }}/{{ .Values.mysql.service.port }}" 2>/dev/null; do
+      echo "Waiting for MySQL..."
+      sleep 3
+    done
+
+    # Initialize metastore schema
+    $HIVE_HOME/bin/schematool -dbType mysql -initSchema --verbose 2>/dev/null || echo "Schema may already exist, continuing..."
+
+    # Increase JVM heap (default is only 256m)
+    export HADOOP_HEAPSIZE=1024
+    # Start Hive Metastore
+    {{- if .Values.jvmDebug.enabled }}
+    export HIVE_METASTORE_HADOOP_OPTS="$HIVE_METASTORE_HADOOP_OPTS -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=0.0.0.0:{{ .Values.jvmDebug.hiveMetastore.port }}"
+    {{- end }}
+    $HIVE_HOME/bin/hive --service metastore
+
+  hiveserver2-init.sh: |
+    #!/bin/bash
+    set -e
+
+    # Wait for metastore to be ready
+    until bash -c "echo >/dev/tcp/localhost/9083" 2>/dev/null; do
+      echo "Waiting for Hive Metastore..."
+      sleep 3
+    done
+
+    # Increase JVM heap (default is only 256m which causes extremely slow startup)
+    export HADOOP_HEAPSIZE=2048
+    # Start HiveServer2
+    {{- if .Values.jvmDebug.enabled }}
+    export HIVESERVER2_HADOOP_OPTS="$HIVESERVER2_HADOOP_OPTS -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=0.0.0.0:{{ .Values.jvmDebug.hiveServer2.port }}"
+    {{- end }}
+    $HIVE_HOME/bin/hive --service hiveserver2
+
+  hive-site.xml: |
+    <configuration>
+      <property>
+        <name>javax.jdo.option.ConnectionURL</name>
+        <value>jdbc:mysql://{{ include "gravitino-playground.mysqlFQDN" . }}:{{ .Values.mysql.service.port }}/metastore_db?createDatabaseIfNotExist=true&amp;useSSL=false&amp;allowPublicKeyRetrieval=true</value>
+      </property>
+      <property>
+        <name>javax.jdo.option.ConnectionDriverName</name>
+        <value>com.mysql.cj.jdbc.Driver</value>
+      </property>
+      <property>
+        <name>javax.jdo.option.ConnectionUserName</name>
+        <value>{{ .Values.mysql.user }}</value>
+      </property>
+      <property>
+        <name>javax.jdo.option.ConnectionPassword</name>
+        <value>{{ .Values.mysql.password }}</value>
+      </property>
+      <property>
+        <name>hive.metastore.uris</name>
+        <value>thrift://localhost:9083</value>
+      </property>
+      <property>
+        <name>hive.metastore.warehouse.dir</name>
+        <value>hdfs://{{ include "gravitino-playground.hdfsFQDN" . }}:{{ .Values.hdfs.service.rpcPort }}/user/hive/warehouse</value>
+      </property>
+      <property>
+        <name>hive.metastore.event.db.notification.api.auth</name>
+        <value>false</value>
+      </property>
+    </configuration>
+
+  core-site.xml: |
+    <configuration>
+      <property>
+        <name>fs.defaultFS</name>
+        <value>hdfs://{{ include "gravitino-playground.hdfsFQDN" . }}:{{ .Values.hdfs.service.rpcPort }}</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.hive.hosts</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.hive.groups</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.root.groups</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>hadoop.proxyuser.root.hosts</name>
+        <value>*</value>
+      </property>
+      <property>
+        <name>dfs.client.use.datanode.hostname</name>
+        <value>true</value>
+      </property>
+    </configuration>
+
+  check-metastore.sh: |
+    #!/bin/bash
+    bash -c "echo >/dev/tcp/localhost/9083"
+
+  check-hiveserver2.sh: |
+    #!/bin/bash
+    bash -c "echo >/dev/tcp/localhost/10000"
+{{- end }}

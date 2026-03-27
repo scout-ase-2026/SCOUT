@@ -1,0 +1,83 @@
+{{- if .Values.hdfs.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hdfs
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: hdfs
+spec:
+  replicas: {{ .Values.hdfs.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "hdfs" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "hdfs" "context" .) | nindent 8 }}
+    spec:
+      containers:
+        - name: hdfs
+          image: {{ .Values.images.hadoop.repository }}:{{ .Values.images.hadoop.tag }}
+          imagePullPolicy: {{ .Values.images.hadoop.pullPolicy }}
+          command: ["/bin/bash", "/tmp/hdfs-scripts/bootstrap.sh"]
+          env:
+            - name: HADOOP_USER_NAME
+              value: "root"
+            - name: HADOOP_HEAPSIZE_MAX
+              value: "512"
+          ports:
+            - containerPort: {{ .Values.hdfs.service.rpcPort }}
+              name: hdfs-rpc
+            - containerPort: {{ .Values.hdfs.service.webPort }}
+              name: namenode-web
+            - containerPort: {{ .Values.hdfs.service.dataPort }}
+              name: datanode
+            - containerPort: 9864
+              name: datanode-http
+          volumeMounts:
+            - name: hdfs-scripts
+              mountPath: /tmp/hdfs-scripts
+            - name: hadoop-config
+              mountPath: /opt/hadoop/etc/hadoop/core-site.xml
+              subPath: core-site.xml
+            - name: hdfs-config
+              mountPath: /opt/hadoop/etc/hadoop/hdfs-site.xml
+              subPath: hdfs-site.xml
+          {{- with .Values.hdfs.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            exec:
+              command: ["bash", "/tmp/hdfs-scripts/check-hdfs.sh"]
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 10
+          readinessProbe:
+            exec:
+              command: ["bash", "/tmp/hdfs-scripts/check-hdfs.sh"]
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 10
+      volumes:
+        - name: hdfs-scripts
+          configMap:
+            name: hdfs-config
+            defaultMode: 0755
+        - name: hadoop-config
+          configMap:
+            name: hdfs-config
+            items:
+              - key: core-site.xml
+                path: core-site.xml
+        - name: hdfs-config
+          configMap:
+            name: hdfs-config
+            items:
+              - key: hdfs-site.xml
+                path: hdfs-site.xml
+{{- end }}

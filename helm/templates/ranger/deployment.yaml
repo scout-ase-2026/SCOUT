@@ -1,0 +1,73 @@
+{{- if .Values.ranger.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ranger
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: ranger
+spec:
+  replicas: {{ .Values.ranger.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "ranger" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "ranger" "context" .) | nindent 8 }}
+    spec:
+      containers:
+        - name: ranger
+          image: {{ .Values.images.ranger.repository }}:{{ .Values.images.ranger.tag }}
+          imagePullPolicy: {{ .Values.images.ranger.pullPolicy }}
+          command: ["/bin/bash", "/tmp/ranger/init.sh"]
+          env:
+            - name: RANGER_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "gravitino-playground.secretName" . }}
+                  key: ranger-admin-password
+          ports:
+            - containerPort: 6080
+              name: ranger-ui
+            {{- if .Values.jvmDebug.enabled }}
+            - containerPort: {{ .Values.jvmDebug.ranger.port }}
+              name: jvm-debug
+            {{- end }}
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /tmp/ranger
+            - name: healthcheck
+              mountPath: /tmp/healthcheck
+          {{- with .Values.ranger.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          livenessProbe:
+            exec:
+              command: ["bash", "/tmp/healthcheck/ranger-healthcheck.sh"]
+            initialDelaySeconds: 120
+            periodSeconds: 5
+            timeoutSeconds: 60
+            failureThreshold: 5
+          readinessProbe:
+            exec:
+              command: ["bash", "/tmp/healthcheck/ranger-healthcheck.sh"]
+            initialDelaySeconds: 120
+            periodSeconds: 5
+            timeoutSeconds: 60
+            failureThreshold: 5
+      volumes:
+        - name: init-scripts
+          configMap:
+            name: ranger-init-scripts
+            defaultMode: 0755
+        - name: healthcheck
+          configMap:
+            name: ranger-init-scripts
+            defaultMode: 0755
+            items:
+              - key: ranger-healthcheck.sh
+                path: ranger-healthcheck.sh
+{{- end }}

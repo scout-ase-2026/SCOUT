@@ -1,0 +1,66 @@
+{{- if .Values.polaris.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: polaris
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "gravitino-playground.labels" . | nindent 4 }}
+    app: polaris
+spec:
+  replicas: {{ .Values.polaris.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "gravitino-playground.selectorLabels" (dict "component" "polaris" "context" .) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gravitino-playground.selectorLabels" (dict "component" "polaris" "context" .) | nindent 8 }}
+    spec:
+      securityContext:
+        runAsUser: 10000
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: polaris
+          image: {{ .Values.images.polaris.repository }}:{{ .Values.images.polaris.tag }}
+          imagePullPolicy: {{ .Values.images.polaris.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.polaris.service.apiPort }}
+              name: polaris-http
+            - containerPort: {{ .Values.polaris.service.mgmtPort }}
+              name: polaris-mgmt
+          volumeMounts:
+            - name: config
+              mountPath: /deployments/config/application.properties
+              subPath: application.properties
+          {{- with .Values.polaris.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: polaris-mgmt
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: polaris-mgmt
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+      volumes:
+        - name: config
+          configMap:
+            name: polaris-config
+{{- end }}

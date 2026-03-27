@@ -1,0 +1,12 @@
+apiVersion: v2
+name: gravitino-playground
+description: Apache Gravitino Playground - full-stack data lakehouse demo on Kubernetes
+type: application
+version: 0.1.0
+appVersion: "1.1.0"
+keywords:
+  - gravitino
+  - data-catalog
+  - iceberg
+  - lakehouse
+home: https://gravitino.apache.org
